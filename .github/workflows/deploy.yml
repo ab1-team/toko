@@ -1,0 +1,55 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-toko-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to siupk (.93)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Deploy via SSH ke server SIUPK
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT }}
+          command_timeout: 12m
+          script_stop: true
+          script: |
+            set -e
+            cd /var/www/toko.siupk.com
+
+            echo "== BEFORE =="
+            git log --oneline -1
+            git status --short | head -5
+
+            git fetch origin master
+            git reset --hard origin/master
+
+            echo "== AFTER =="
+            git log --oneline -1
+
+            # PHP 7.4 (remi php74). Composer dijalankan TANPA plugin & TANPA
+            # scripts: post-install-cmd memanggil `php artisan optimize`, dan
+            # artisan Laravel 5.5 gagal di console server ini (bug UrlGenerator
+            # CLI, pre-existing; jalur web tidak terdampak).
+            php74 /usr/local/bin/composer install --no-interaction --no-plugins --no-scripts --prefer-dist
+
+            # Sinonim perintah artisan yang aman dipanggil dari workflow
+            # (tanpa migrate --force; skema dikelola manual, hanya 1 file migrasi).
+            echo "== cache bootstrap == "
+            ls -l bootstrap/cache/packages.php bootstrap/cache/services.php
+
+            echo "== health check =="
+            code=$(curl -sk -o /dev/null -w "%{http_code}" https://toko-sumawe.siupk.com/login)
+            echo "toko-sumawe /login -> $code"
+            [ "$code" = "200" ] || { echo "::error::health check gagal: $code"; exit 1; }
