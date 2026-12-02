@@ -292,6 +292,14 @@ class LaporanController extends Controller
                 return $tanggal_a <=> $tanggal_b;
             }
 
+            // Jurnal (urutan 1) diletakkan paling bawah dalam tanggal yang sama.
+            $is_jurnal_a = (isset($a['urutan']) && (int) $a['urutan'] === 1) ? 1 : 0;
+            $is_jurnal_b = (isset($b['urutan']) && (int) $b['urutan'] === 1) ? 1 : 0;
+
+            if ($is_jurnal_a !== $is_jurnal_b) {
+                return $is_jurnal_a <=> $is_jurnal_b;
+            }
+
             $created_a = $this->sortTimestamp($a, 'created_at');
             $created_b = $this->sortTimestamp($b, 'created_at');
 
