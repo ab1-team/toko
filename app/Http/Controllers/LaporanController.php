@@ -283,44 +283,58 @@ class LaporanController extends Controller
 
     public function arraySort($array)
     {
-        $sort_id['id'] = [];
-        foreach ($array as $key => $value) {
+        // Urutkan berdasarkan tanggal transaksi (ASC), lalu created_at (ASC).
+        usort($array, function ($a, $b) {
+            $tanggal_a = $this->sortTimestamp($a, 'tanggal', true);
+            $tanggal_b = $this->sortTimestamp($b, 'tanggal', true);
 
-            $sort_key = $value['id'];
-            $result = array_filter($sort_id['id'], function ($key) use ($sort_key) {
-                return floor($key) == $sort_key;
-            }, ARRAY_FILTER_USE_KEY);
-
-            if (count($result) <= 0) {
-                $sort_key = floatval($sort_key) + 0.01;
-            } else {
-                $jumlah_key = str_pad(count($result) + 1, 2, "0", STR_PAD_LEFT);
-                $sort_key = floatval("$sort_key.$jumlah_key");
+            if ($tanggal_a !== $tanggal_b) {
+                return $tanggal_a <=> $tanggal_b;
             }
 
-            $sort_id['id']["$sort_key"] = $value;
-        }
+            $created_a = $this->sortTimestamp($a, 'created_at');
+            $created_b = $this->sortTimestamp($b, 'created_at');
 
-        ksort($sort_id['id']);
-
-        $sort_tgl = [];
-        foreach ($sort_id['id'] as $k => $v) {
-            $tanggal = $v['tanggal'];
-            $sort_tgl[strtotime($tanggal)][$k] = $v;
-        }
-
-        ksort($sort_tgl, SORT_NUMERIC);
-
-        $data = [];
-
-        foreach ($sort_tgl as $x => $row) {
-
-            foreach ($row as $i => $j) {
-                $data[] = $j;
+            if ($created_a !== $created_b) {
+                return $created_a <=> $created_b;
             }
+
+            // Penentu akhir agar urutan tetap konsisten.
+            $urutan_a = isset($a['urutan']) ? (int) $a['urutan'] : 0;
+            $urutan_b = isset($b['urutan']) ? (int) $b['urutan'] : 0;
+
+            if ($urutan_a !== $urutan_b) {
+                return $urutan_a <=> $urutan_b;
+            }
+
+            return (int) (isset($a['id']) ? $a['id'] : 0)
+                <=> (int) (isset($b['id']) ? $b['id'] : 0);
+        });
+
+        return $array;
+    }
+
+    /**
+     * Ambil timestamp dari sebuah kolom untuk kebutuhan sorting.
+     *
+     * @param array  $row
+     * @param string $key
+     * @param bool   $dateOnly
+     * @return int
+     */
+    protected function sortTimestamp($row, $key, $dateOnly = false)
+    {
+        if (empty($row[$key])) {
+            return 0;
         }
 
-        return $data;
+        $timestamp = strtotime($row[$key]);
+
+        if ($timestamp === false) {
+            return 0;
+        }
+
+        return $dateOnly ? strtotime(date('Y-m-d', $timestamp)) : $timestamp;
     }
 
     public function cover(Request $req)
