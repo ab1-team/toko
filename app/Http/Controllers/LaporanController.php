@@ -179,11 +179,14 @@ class LaporanController extends Controller
         $th_ini_kredit = 0;
 
         $nc = NeracaAwalBulan::where('kd_jb', $jenisbuku->kd_jb)->where('tanggal', $req->thn . '-' . $req->bln . '-01')->where('business_id', auth()->user()->business_id);
+        $nc_data = $nc->first();
+        $has_nc = $nc_data !== null;
+
         foreach ($reks as $key) {
             $jb = new JenisBuku;
 
             $get_trx = $jb->getTransaksiBukuBesar($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'bulan_ini');
-            if ($nc->count() <= 0) {
+            if (!$has_nc) {
                 $trx_sd_bln_ini = $jb->getSdBulanIni($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'sd_bulan_ini');
                 $trx_sd_bln_lalu = $jb->getSaldoAwalBulan($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'sd_bulan_lalu');
             }
@@ -195,7 +198,7 @@ class LaporanController extends Controller
                 }
             }
 
-            if ($nc->count() <= 0) {
+            if (!$has_nc) {
                 if ($trx_sd_bln_ini != null) {
                     foreach ($trx_sd_bln_ini as $ky => $vl) {
                         $sd_bln_ini_debit += isset($vl['kd_rekening_debit']) ? $vl['nominal'] : 0;
@@ -235,15 +238,15 @@ class LaporanController extends Controller
         $awal_tahun_kredit = 0;
         $awal_pakai_debit = 0;
         $awal_pakai_kredit = 0;
-        if ($nc->count() > 0) {
-            $sd_bln_lalu_debit = $nc->first()->total_debit;
-            $sd_bln_lalu_kredit = $nc->first()->total_kredit;
-            $awal_tahun_debit = $nc->first()->awal_tahun_debit;
-            $awal_tahun_kredit = $nc->first()->awal_tahun_kredit;
-            $awal_pakai_debit = $nc->first()->awal_pakai_debit;
-            $awal_pakai_kredit = $nc->first()->awal_pakai_kredit;
-            $th_ini_debit = $nc->first()->awal_tahun_debit;
-            $th_ini_kredit = $nc->first()->awal_tahun_kredit;
+        if ($has_nc) {
+            $sd_bln_lalu_debit = $nc_data->total_debit;
+            $sd_bln_lalu_kredit = $nc_data->total_kredit;
+            $awal_tahun_debit = $nc_data->awal_tahun_debit;
+            $awal_tahun_kredit = $nc_data->awal_tahun_kredit;
+            $awal_pakai_debit = $nc_data->awal_pakai_debit;
+            $awal_pakai_kredit = $nc_data->awal_pakai_kredit;
+            $th_ini_debit = $nc_data->awal_tahun_debit;
+            $th_ini_kredit = $nc_data->awal_tahun_kredit;
             $sd_bln_ini_debit = $sd_bln_lalu_debit;
             $sd_bln_ini_kredit = $sd_bln_lalu_kredit;
         }
@@ -283,43 +286,48 @@ class LaporanController extends Controller
 
     public function arraySort($array)
     {
-        // Urutkan berdasarkan tanggal transaksi (ASC), lalu created_at (ASC).
-        usort($array, function ($a, $b) {
-            $tanggal_a = $this->sortTimestamp($a, 'tanggal', true);
-            $tanggal_b = $this->sortTimestamp($b, 'tanggal', true);
+        $rows = array_values($array);
 
-            if ($tanggal_a !== $tanggal_b) {
-                return $tanggal_a <=> $tanggal_b;
+        // Hitung kunci sorting sekali per baris supaya tidak berulang di comparator.
+        $sortable = [];
+        foreach ($rows as $index => $row) {
+            $sortable[] = [
+                'index' => $index,
+                'tanggal' => $this->sortTimestamp($row, 'tanggal', true),
+                'is_jurnal' => (isset($row['urutan']) && (int) $row['urutan'] === 1) ? 1 : 0,
+                'created_at' => $this->sortTimestamp($row, 'created_at'),
+                'urutan' => isset($row['urutan']) ? (int) $row['urutan'] : 0,
+                'id' => isset($row['id']) ? (int) $row['id'] : 0,
+            ];
+        }
+
+        // Tanggal transaksi ASC, transaksi dulu lalu jurnal, created_at ASC.
+        usort($sortable, function ($a, $b) {
+            if ($a['tanggal'] !== $b['tanggal']) {
+                return $a['tanggal'] <=> $b['tanggal'];
             }
 
-            // Jurnal (urutan 1) diletakkan paling bawah dalam tanggal yang sama.
-            $is_jurnal_a = (isset($a['urutan']) && (int) $a['urutan'] === 1) ? 1 : 0;
-            $is_jurnal_b = (isset($b['urutan']) && (int) $b['urutan'] === 1) ? 1 : 0;
-
-            if ($is_jurnal_a !== $is_jurnal_b) {
-                return $is_jurnal_a <=> $is_jurnal_b;
+            if ($a['is_jurnal'] !== $b['is_jurnal']) {
+                return $a['is_jurnal'] <=> $b['is_jurnal'];
             }
 
-            $created_a = $this->sortTimestamp($a, 'created_at');
-            $created_b = $this->sortTimestamp($b, 'created_at');
-
-            if ($created_a !== $created_b) {
-                return $created_a <=> $created_b;
+            if ($a['created_at'] !== $b['created_at']) {
+                return $a['created_at'] <=> $b['created_at'];
             }
 
-            // Penentu akhir agar urutan tetap konsisten.
-            $urutan_a = isset($a['urutan']) ? (int) $a['urutan'] : 0;
-            $urutan_b = isset($b['urutan']) ? (int) $b['urutan'] : 0;
-
-            if ($urutan_a !== $urutan_b) {
-                return $urutan_a <=> $urutan_b;
+            if ($a['urutan'] !== $b['urutan']) {
+                return $a['urutan'] <=> $b['urutan'];
             }
 
-            return (int) (isset($a['id']) ? $a['id'] : 0)
-                <=> (int) (isset($b['id']) ? $b['id'] : 0);
+            return $a['id'] <=> $b['id'];
         });
 
-        return $array;
+        $result = [];
+        foreach ($sortable as $item) {
+            $result[] = $rows[$item['index']];
+        }
+
+        return $result;
     }
 
     /**
