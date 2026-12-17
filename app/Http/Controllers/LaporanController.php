@@ -191,11 +191,6 @@ class LaporanController extends Controller
             $jb = new JenisBuku;
 
             $get_trx = $jb->getTransaksiBukuBesar($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'bulan_ini');
-            if (!$has_nc) {
-                $trx_sd_bln_ini = $jb->getSdBulanIni($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'sd_bulan_ini');
-                $trx_sd_bln_lalu = $jb->getSaldoAwalBulan($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'sd_bulan_lalu');
-            }
-            $trx_th_ini = $jb->getTransaksiBukuBesar($key->jenis_mutasi, $key->kd_rekening, $key->nama_rekening, $kode_buku, $req->tgl, $req->bln, $req->thn, 'komulatif');
 
             if ($get_trx != null) {
                 foreach ($get_trx as $ky => $vl) {
@@ -203,27 +198,15 @@ class LaporanController extends Controller
                 }
             }
 
+            // Saldo sebelum bulan/tanggal laporan cukup dihitung dengan SUM di database.
+            // Sebelumnya seluruh baris mutasi diambil ke PHP hanya untuk dijumlahkan.
             if (!$has_nc) {
-                if ($trx_sd_bln_ini != null) {
-                    foreach ($trx_sd_bln_ini as $ky => $vl) {
-                        $sd_bln_ini_debit += isset($vl['kd_rekening_debit']) ? $vl['nominal'] : 0;
-                        $sd_bln_ini_kredit += isset($vl['kd_rekening_kredit']) ? $vl['nominal'] : 0;
-                    }
-                }
-                if ($trx_sd_bln_lalu != null) {
-                    foreach ($trx_sd_bln_lalu as $ky => $vl) {
-                        $sd_bln_lalu_debit += isset($vl['kd_rekening_debit']) ? $vl['nominal'] : 0;
-                        $sd_bln_lalu_kredit += isset($vl['kd_rekening_kredit']) ? $vl['nominal'] : 0;
-                    }
+                $total_sd_bln_lalu = $jb->getTotalSaldoAwalBulan($key->jenis_mutasi, $key->kd_rekening, $req->tgl, $req->bln, $req->thn, 'sd_bulan_lalu');
 
-                    // dd($sd_bln_lalu_debit, $sd_bln_lalu_kredit);
-                }
-            }
-
-            if ($trx_th_ini != null) {
-                foreach ($trx_th_ini as $ky => $vl) {
-                    $th_ini_debit += isset($vl['kd_rekening_debit']) ? $vl['nominal'] : 0;
-                    $th_ini_kredit += isset($vl['kd_rekening_kredit']) ? $vl['nominal'] : 0;
+                if ($key->jenis_mutasi == 'debit') {
+                    $sd_bln_lalu_debit += $total_sd_bln_lalu;
+                } else {
+                    $sd_bln_lalu_kredit += $total_sd_bln_lalu;
                 }
             }
         }

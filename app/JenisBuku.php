@@ -581,6 +581,7 @@ class JenisBuku extends Model
         // $awal_tahun = "$thn-01-01";
         $awal_tahun = Carbon::create($thn, 1, 31, 12, 0, 0)->startOfYear();
         $tgl_kondisi = date("$thn-$bln-01");
+        $awal_bulan_ini = Carbon::createFromFormat('Y-m-d', $tgl_kondisi)->startOfMonth();
         $minus_satu = date('Y-m-d', strtotime('-1 months', strtotime($tgl_kondisi)));
         $akhir_bulan_ini = $bln != null ? Carbon::createFromFormat('Y-m-d', $tgl_kondisi)->endOfMonth() : "";
         $akhir_bulan_lalu = $bln != null ? Carbon::createFromFormat('Y-m-d', $minus_satu)->endOfMonth() : "";
@@ -596,8 +597,7 @@ class JenisBuku extends Model
             $getjurnal->whereDate('tanggal_jurnal', $thn . '-' . $bln . '-' . $tgl);
         }
         if ($period == 'bulan_ini') {
-            $getjurnal->whereMonth('tanggal_jurnal', $m_now);
-            $getjurnal->whereYear('tanggal_jurnal', $y_now);
+            $getjurnal->whereBetween('tanggal_jurnal', [$awal_bulan_ini, $akhir_bulan_ini]);
         } elseif ($period == 'sd_bulan_ini') {
             //1 januari tahun ini sampai akhir bulan ini
             $getjurnal->whereBetween('tanggal_jurnal', [$awal_tahun, $akhir_bulan_ini]);
@@ -625,8 +625,7 @@ class JenisBuku extends Model
             $gettransaksi->whereDate('transaction_date', $thn . '-' . $bln . '-' . $tgl);
         }
         if ($period == 'bulan_ini') {
-            $gettransaksi->whereMonth('transaction_date', $m_now);
-            $gettransaksi->whereYear('transaction_date', $y_now);
+            $gettransaksi->whereBetween('transaction_date', [$awal_bulan_ini, $akhir_bulan_ini]);
         } elseif ($period == 'sd_bulan_ini') {
             //1 januari tahun ini sampai akhir bulan ini
             $gettransaksi->whereBetween('transaction_date', [$awal_tahun, $akhir_bulan_ini]);
@@ -652,8 +651,7 @@ class JenisBuku extends Model
             $gethtgptgbiayakirim->whereDate('transaction_date', $thn . '-' . $bln . '-' . $tgl);
         }
         if ($period == 'bulan_ini') {
-            $gethtgptgbiayakirim->whereMonth('transaction_date', $m_now);
-            $gethtgptgbiayakirim->whereYear('transaction_date', $y_now);
+            $gethtgptgbiayakirim->whereBetween('transaction_date', [$awal_bulan_ini, $akhir_bulan_ini]);
         } elseif ($period == 'sd_bulan_lalu') {
             //1 januari tahun ini - akhir bulan lalu
             $gethtgptgbiayakirim->whereBetween('transaction_date', [$awal_tahun, $akhir_bulan_lalu]);
@@ -679,8 +677,7 @@ class JenisBuku extends Model
             $gettransaksipayment->whereDate('paid_on', $thn . '-' . $bln . '-' . $tgl);
         }
         if ($period == 'bulan_ini') {
-            $gettransaksipayment->whereMonth('paid_on', $m_now);
-            $gettransaksipayment->whereYear('paid_on', $y_now);
+            $gettransaksipayment->whereBetween('paid_on', [$awal_bulan_ini, $akhir_bulan_ini]);
         } elseif ($period == 'sd_bulan_ini') {
             //1 januari tahun ini sampai akhir bulan ini
             $gettransaksipayment->whereBetween('paid_on', [$awal_tahun, $akhir_bulan_ini]);
@@ -709,8 +706,7 @@ class JenisBuku extends Model
             $getstockadjustment->whereDate('stock_adjustment_lines.created_at', $thn . '-' . $bln . '-' . $tgl);
         }
         if ($period == 'bulan_ini') {
-            $getstockadjustment->whereMonth('stock_adjustment_lines.created_at', $m_now);
-            $getstockadjustment->whereYear('stock_adjustment_lines.created_at', $y_now);
+            $getstockadjustment->whereBetween('stock_adjustment_lines.created_at', [$awal_bulan_ini, $akhir_bulan_ini]);
         } elseif ($period == 'sd_bulan_ini') {
             //1 januari tahun ini sampai akhir bulan ini
             $getstockadjustment->whereBetween('stock_adjustment_lines.created_at', [$awal_tahun, $akhir_bulan_ini]);
@@ -840,6 +836,60 @@ class JenisBuku extends Model
         return $total;
     }
 
+
+    public function getTotalSaldoAwalBulan($dk, $kd_rekening, $tgl = null, $bln = null, $thn = null, $period = null)
+    {
+        $business_id = auth()->user()->business_id;
+        $has_tgl = $tgl !== null && $tgl !== '';
+        $awal_tahun = Carbon::create($thn, 1, 31, 12, 0, 0)->startOfYear();
+        $tgl_kondisi = date("$thn-$bln-01");
+        $tgl_input = $has_tgl ? sprintf('%04d-%02d-%02d', $thn, $bln, $tgl) : null;
+        $akhir_hari = $has_tgl ? Carbon::createFromFormat('Y-m-d', $tgl_input)->startOfDay() : null;
+        $minus_satu = date('Y-m-d', strtotime('-1 months', strtotime($tgl_kondisi)));
+        $akhir_bulan_lalu = $bln != null ? Carbon::createFromFormat('Y-m-d', $minus_satu)->endOfMonth() : null;
+
+        $applyFilter = function ($query, $column) use ($has_tgl, $awal_tahun, $akhir_hari, $period, $akhir_bulan_lalu) {
+            if ($has_tgl) {
+                $query->where($column, '>=', $awal_tahun)
+                    ->where($column, '<', $akhir_hari);
+            } elseif ($period == 'sd_bulan_lalu') {
+                $query->whereBetween($column, [$awal_tahun, $akhir_bulan_lalu]);
+            }
+
+            return $query;
+        };
+
+        $total = 0;
+
+        $jurnal = Jurnal::where('business_id', $business_id)
+            ->where('kd_rekening_' . $dk, $kd_rekening);
+        $applyFilter($jurnal, 'tanggal_jurnal');
+        $total += (float) $jurnal->sum('nominal');
+
+        $transaksi = Transaction::where('business_id', $business_id)
+            ->where('kd_rekening_' . $dk, $kd_rekening);
+        $applyFilter($transaksi, 'transaction_date');
+        $total += (float) $transaksi->selectRaw('COALESCE(SUM(final_total - shipping_charges),0) as ttl')->value('ttl');
+
+        $biaya_kirim = Transaction::where('business_id', $business_id)
+            ->where('kd_rekening_' . $dk . '_htg_biaya_kirim', $kd_rekening);
+        $applyFilter($biaya_kirim, 'transaction_date');
+        $total += (float) $biaya_kirim->sum('shipping_charges');
+
+        $transaksi_payment = TransactionPayment::join('transactions', 'transaction_payments.transaction_id', '=', 'transactions.id')
+            ->where('transaction_payments.business_id', $business_id)
+            ->where('id_rekening_' . $dk, $kd_rekening);
+        $applyFilter($transaksi_payment, 'paid_on');
+        $total += (float) $transaksi_payment->sum('transaction_payments.amount');
+
+        $stock_adjustment = StockAdjustmentLine::join('transactions', 'stock_adjustment_lines.transaction_id', '=', 'transactions.id')
+            ->where('transactions.business_id', $business_id)
+            ->where('id_rekening_' . $dk, $kd_rekening);
+        $applyFilter($stock_adjustment, 'stock_adjustment_lines.created_at');
+        $total += (float) $stock_adjustment->selectRaw('COALESCE(SUM(unit_price * quantity),0) as ttl')->value('ttl');
+
+        return $total;
+    }
 
     public function getSaldoAwalBulan($dk, $kd_rekening, $nama_rekening, $kd_buku = null, $tgl = null, $bln = null, $thn = null, $period = null)
     {
