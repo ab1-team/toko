@@ -7,7 +7,7 @@ $tgl = Request::get('tgl');
 $tgl_pakai = Session::get('business.start_date');
 $thn_pakai = substr($tgl_pakai, 0, 4);
 
-if ($awal_tahun_debit + $awal_tahun_kredit + $awal_pakai_debit + $awal_pakai_kredit <= '0') {
+if (!isset($awal_loaded) || !$awal_loaded) {
     $saldo_debit = $jenis_buku->getSaldoAwal($kode_buku, 'debit', $thn);
     $saldo_kredit = $jenis_buku->getSaldoAwal($kode_buku, 'kredit', $thn);
     $awal_debit = $saldo_debit;

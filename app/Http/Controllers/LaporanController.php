@@ -97,8 +97,8 @@ class LaporanController extends Controller
                 "awal_tahun_debit"  => $awal_debit->ttltahunlalu,
                 "awal_tahun_kredit" => $awal_kredit->ttltahunlalu,
                 "awal_pakai"        => "$saldo_awal_pakai",
-                "awal_pakai_debit"  => $awal_kredit->ttlawalpakai,
-                "awal_pakai_kredit" => $awal_debit->ttlawalpakai,
+                "awal_pakai_debit"  => $awal_debit->ttlawalpakai,
+                "awal_pakai_kredit" => $awal_kredit->ttlawalpakai,
                 "total"             => "$total",
                 "total_debit"       => "$total_debit",
                 "total_kredit"      => "$total_kredit"
@@ -182,6 +182,11 @@ class LaporanController extends Controller
         $nc_data = $nc->first();
         $has_nc = $nc_data !== null;
 
+        // Saldo awal tahun & awal pakai selalu diambil dari master rekening.
+        // Data awal_pakai_debit/kredit pada neraca_awal_bulan lama bisa tertukar.
+        $saldo_awal_debit = (new JenisBuku)->getSaldoAwal($kode_buku, 'debit', $req->thn);
+        $saldo_awal_kredit = (new JenisBuku)->getSaldoAwal($kode_buku, 'kredit', $req->thn);
+
         foreach ($reks as $key) {
             $jb = new JenisBuku;
 
@@ -234,19 +239,15 @@ class LaporanController extends Controller
         // ksort($data['hsl']);
         $data = $this->arraySort($trx);
 
-        $awal_tahun_debit = 0;
-        $awal_tahun_kredit = 0;
-        $awal_pakai_debit = 0;
-        $awal_pakai_kredit = 0;
+        $awal_tahun_debit = $saldo_awal_debit->ttltahunlalu;
+        $awal_tahun_kredit = $saldo_awal_kredit->ttltahunlalu;
+        $awal_pakai_debit = $saldo_awal_debit->ttlawalpakai;
+        $awal_pakai_kredit = $saldo_awal_kredit->ttlawalpakai;
         if ($has_nc) {
             $sd_bln_lalu_debit = $nc_data->total_debit;
             $sd_bln_lalu_kredit = $nc_data->total_kredit;
-            $awal_tahun_debit = $nc_data->awal_tahun_debit;
-            $awal_tahun_kredit = $nc_data->awal_tahun_kredit;
-            $awal_pakai_debit = $nc_data->awal_pakai_debit;
-            $awal_pakai_kredit = $nc_data->awal_pakai_kredit;
-            $th_ini_debit = $nc_data->awal_tahun_debit;
-            $th_ini_kredit = $nc_data->awal_tahun_kredit;
+            $th_ini_debit = $awal_tahun_debit;
+            $th_ini_kredit = $awal_tahun_kredit;
             $sd_bln_ini_debit = $sd_bln_lalu_debit;
             $sd_bln_ini_kredit = $sd_bln_lalu_kredit;
         }
@@ -269,6 +270,7 @@ class LaporanController extends Controller
             'awal_tahun_kredit' => $awal_tahun_kredit,
             'awal_pakai_debit' => $awal_pakai_debit,
             'awal_pakai_kredit' => $awal_pakai_kredit,
+            'awal_loaded' => true,
         ];
 
         if ($req->type == 'pdf') {
@@ -294,21 +296,17 @@ class LaporanController extends Controller
             $sortable[] = [
                 'index' => $index,
                 'tanggal' => $this->sortTimestamp($row, 'tanggal', true),
-                'is_jurnal' => (isset($row['urutan']) && (int) $row['urutan'] === 1) ? 1 : 0,
                 'created_at' => $this->sortTimestamp($row, 'created_at'),
                 'urutan' => isset($row['urutan']) ? (int) $row['urutan'] : 0,
                 'id' => isset($row['id']) ? (int) $row['id'] : 0,
             ];
         }
 
-        // Tanggal transaksi ASC, transaksi dulu lalu jurnal, created_at ASC.
+        // Tanggal transaksi ASC, created_at ASC, lalu urutan sumber
+        // (jurnal -> transaksi -> biaya kirim -> transaction_payment -> penyesuaian stok), lalu id.
         usort($sortable, function ($a, $b) {
             if ($a['tanggal'] !== $b['tanggal']) {
                 return $a['tanggal'] <=> $b['tanggal'];
-            }
-
-            if ($a['is_jurnal'] !== $b['is_jurnal']) {
-                return $a['is_jurnal'] <=> $b['is_jurnal'];
             }
 
             if ($a['created_at'] !== $b['created_at']) {

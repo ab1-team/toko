@@ -745,7 +745,7 @@ class JenisBuku extends Model
             $awal_tahun = Carbon::create($thn, 1, 31, 12, 0, 0)->startOfYear();
         }
         $tgl_kondisi = date("$thn-$bln-01");
-        $tgl_input = date("$thn-$bln-$tgl");
+        $tgl_input = $tgl != null ? sprintf('%04d-%02d-%02d', $thn, $bln, $tgl) : null;
         $akhir_hari = $tgl != null ? Carbon::createFromFormat('Y-m-d', $tgl_input)->endOfDay() : "";
         $minus_satu = date('Y-m-d', strtotime('-1 months', strtotime($tgl_kondisi)));
         $akhir_bulan_ini = $bln != null ? Carbon::createFromFormat('Y-m-d', $tgl_kondisi)->endOfMonth() : "";
@@ -784,6 +784,20 @@ class JenisBuku extends Model
         $tr_sd_bln_ini->orderBy('transaction_date', 'ASC');
         $trsdblnini   = $tr_sd_bln_ini->get()->toArray();
 
+        $htg_biaya_kirim_sd_bln_ini = Transaction::selectRaw('transactions.id,transaction_date as tanggal,additional_notes as keterangan,shipping_charges as nominal,ref_no as ref_id,kd_rekening_' . $dk . '_htg_biaya_kirim as kd_rekening_' . $dk . ',transactions.created_at,"' . $nama_rekening . '" as nama_rekening,"3" as urutan,users.initial,contacts.contact_id as id_kontak,contacts.name as nama_kontak,invoice_no')
+            ->leftJoin('users', 'transactions.created_by', '=', 'users.id')
+            ->leftJoin('contacts', 'transactions.contact_id', '=', 'contacts.id')
+            ->where('transactions.business_id', auth()->user()->business_id)
+            ->where('kd_rekening_' . $dk . '_htg_biaya_kirim', $kd_rekening);
+
+        if ($tgl != null) {
+            $htg_biaya_kirim_sd_bln_ini->whereBetween('transaction_date', [$awal_tahun, $akhir_hari]);
+        } elseif ($period == 'sd_bulan_ini') {
+            $htg_biaya_kirim_sd_bln_ini->whereBetween('transaction_date', [$awal_tahun, $akhir_bulan_ini]);
+        }
+
+        $htg_biaya_kirim_sd_bln_ini->orderBy('transaction_date', 'ASC');
+        $htgbiayakirimsdblnini = $htg_biaya_kirim_sd_bln_ini->get()->toArray();
 
         $payment_sd_bln_ini = TransactionPayment::selectRaw('transactions.id as trxx,transaction_payments.id,paid_on as tanggal,note as keterangan,amount as nominal,payment_ref_no as ref_id,id_rekening_' . $dk . ' as kd_rekening_' . $dk . ',transaction_payments.created_at,"' . $nama_rekening . '" as nama_rekening,"4" as urutan,users.initial,contacts.contact_id as id_kontak,contacts.name as nama_kontak,invoice_no')
             ->leftJoin('users', 'transaction_payments.created_by', '=', 'users.id')
@@ -820,7 +834,7 @@ class JenisBuku extends Model
         $so_sd_bln_ini->orderBy('stock_adjustment_lines.created_at', 'ASC');
         $sosdblnini   = $so_sd_bln_ini->get()->toArray();
 
-        $total = array_merge($jsdblnini, $trsdblnini, $psdblnini, $sosdblnini);
+        $total = array_merge($jsdblnini, $trsdblnini, $htgbiayakirimsdblnini, $psdblnini, $sosdblnini);
         // $total = $paydua;
 
         return $total;
@@ -834,8 +848,8 @@ class JenisBuku extends Model
         // $awal_tahun = "$thn-01-01";
         $awal_tahun = Carbon::create($thn, 1, 31, 12, 0, 0)->startOfYear();
         $tgl_kondisi = date("$thn-$bln-01");
-        $tgl_input = date("$thn-$bln-$tgl");
-        $akhir_hari = $tgl != null ? Carbon::createFromFormat('Y-m-t', $tgl_input)->startOfDay() : "";
+        $tgl_input = $tgl != null ? sprintf('%04d-%02d-%02d', $thn, $bln, $tgl) : null;
+        $akhir_hari = $tgl != null ? Carbon::createFromFormat('Y-m-d', $tgl_input)->startOfDay() : "";
         $minus_satu = date('Y-m-d', strtotime('-1 months', strtotime($tgl_kondisi)));
         $akhir_bulan_ini = $bln != null ? Carbon::createFromFormat('Y-m-d', $tgl_kondisi)->endOfMonth() : "";
         $akhir_bulan_lalu = $bln != null ? Carbon::createFromFormat('Y-m-d', $minus_satu)->endOfMonth() : "";
